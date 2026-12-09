@@ -73,6 +73,8 @@ There are many benefits to coding games with Raylib using Rust instead of C:
 ### Supported Platforms
 
 sola-raylib is focused on supporting Windows, Linux, macOS, and Web targets.
+Android (arm64-v8a and x86_64) is supported as a library, without a support-table
+column yet; see [Building for Android](book/src/android.md).
 
 The table below shows which core APIs are supported for which platforms:
 
@@ -81,8 +83,6 @@ The table below shows which core APIs are supported for which platforms:
 | core | :heavy_check_mark: | :heavy_check_mark: | :heavy_check_mark: | :heavy_check_mark: |
 | rgui | :heavy_check_mark: | :heavy_check_mark: | :heavy_check_mark: | ❔                 |
 | rlgl | :heavy_check_mark: | :x:                | :x:                | ❔                 |
-
-Android may work, but it isn't actively tested against.
 
 ## Build Dependencies
 

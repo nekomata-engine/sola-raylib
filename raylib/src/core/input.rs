@@ -14,8 +14,14 @@ use std::ffi::CStr;
 // every input device with an absolute axis (mainboard sensors, some keyboards)
 // as a joystick. `glfwJoystickIsGamepad` is true only for devices with a valid
 // gamepad mapping, which is exactly the set raylib's GLFW input path can read.
-// Not declared on the SDL backend, where GLFW is absent and SDL already filters.
-#[cfg(all(not(feature = "sdl"), not(target_arch = "wasm32")))]
+// Not declared on the SDL backend, where GLFW is absent and SDL already filters,
+// or on Android, which has no GLFW: the undefined import alone makes the app's
+// .so fail to load.
+#[cfg(all(
+    not(feature = "sdl"),
+    not(target_arch = "wasm32"),
+    not(target_os = "android")
+))]
 extern "C" {
     fn glfwJoystickIsGamepad(jid: std::ffi::c_int) -> std::ffi::c_int;
 }
@@ -111,18 +117,23 @@ impl RaylibHandle {
     /// valid gamepad mapping (`glfwJoystickIsGamepad`), so non-controller
     /// devices that GLFW registers as joysticks (mainboard sensors, some
     /// keyboards) are not reported. This matches the SDL backend, which only
-    /// surfaces mapped controllers.
+    /// surfaces mapped controllers. Android has no GLFW, so there raylib's
+    /// own verdict stands.
     #[inline]
     pub fn is_gamepad_available(&self, gamepad: i32) -> bool {
         unsafe {
             if !ffi::IsGamepadAvailable(gamepad) {
                 return false;
             }
-            #[cfg(all(not(feature = "sdl"), not(target_arch = "wasm32")))]
+            #[cfg(all(
+                not(feature = "sdl"),
+                not(target_arch = "wasm32"),
+                not(target_os = "android")
+            ))]
             {
                 glfwJoystickIsGamepad(gamepad) != 0
             }
-            #[cfg(any(feature = "sdl", target_arch = "wasm32"))]
+            #[cfg(any(feature = "sdl", target_arch = "wasm32", target_os = "android"))]
             {
                 true
             }
