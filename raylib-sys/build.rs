@@ -25,6 +25,16 @@ use std::path::{Path, PathBuf};
 const LATEST_RAYLIB_VERSION: &str = "5.0.0";
 const LATEST_RAYLIB_API_VERSION: &str = "5";
 
+/// The name `ANativeActivity_onCreate` is compiled under inside libraylib.a.
+/// Must match `raylib_sys::android` in `src/lib.rs`.
+const ANATIVE_ACTIVITY_ON_CREATE_RENAMED: &str = "__sola_anative_activity_on_create";
+
+/// Supported Android targets: (Rust triple, NDK ABI).
+const ANDROID_TARGETS: [(&str, &str); 2] = [
+    ("aarch64-linux-android", "arm64-v8a"),
+    ("x86_64-linux-android", "x86_64"),
+];
+
 #[derive(Debug)]
 struct IgnoreMacros(HashSet<String>);
 
@@ -221,42 +231,36 @@ fn build_with_cmake(src_path: &str) {
         }
         Platform::RPI => conf.define("PLATFORM", "Raspberry Pi"),
         Platform::Android => {
-            // get required env variables
-            let android_ndk_home = env::var("ANDROID_NDK_HOME")
-                .expect("Please set the environment variable: ANDROID_NDK_HOME:(e.g /home/u/Android/Sdk/ndk/VXXX/)");
-            let android_platform = target.split("-").last().expect("fail to parse the android version of the target triple, example:'aarch64-linux-android25'");
-            let abi_version = android_platform
-                .split("-")
-                .last()
-                .expect("Could not get abi version. Is ANDROID_PLATFORM valid?");
-            let toolchain_file =
-                format!("{}/build/cmake/android.toolchain.cmake", android_ndk_home);
-            // Detect ANDROID_ABI using the target triple
-            let android_arch_abi = match target.as_str() {
-                "aarch64-linux-android" => "arm64-v8a",
-                "armv7-linux-androideabi" => "armeabi-v7a",
-                _ => panic!("Unsupported target triple for Android"),
-            };
-            // we'll set as many variables as possible according to:
             // https://developer.android.com/ndk/guides/cmake#command-line_1
             // https://cmake.org/cmake/help/v3.31/manual/cmake-toolchains.7.html#cross-compiling-for-android-with-the-ndk
-            // how to build:
-            // 0) set the correct linker in your game project's Cargo.toml (note: platform number should match):
-            // [target.aarch64-linux-android]
-            // linker = "/home/u/Android/Sdk/ndk/28.0.12433566/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android<PLATFORM_NUMBER>-clang"
-
-            // 1) set env variable ANDROID_NDK_HOME
-            // 2) compile with: `cargo ndk -t <ARCH> -p <PLATFORM_NUMBER> -o ./jniLibs build`
-            // example(cargo ndk -t arm64-v8a -p 25 -o ./jniLibs build)
-
-            conf.define("CMAKE_SYSTEM_NAME", "Android")
-                .define("PLATFORM", "Android")
-                .define("CMAKE_SYSTEM_VERSION", abi_version)
-                .define("ANDROID_ABI", android_arch_abi)
-                .define("CMAKE_ANDROID_ARCH_ABI", android_arch_abi)
-                .define("CMAKE_ANDROID_NDK", &android_ndk_home)
-                .define("ANDROID_PLATFORM", android_platform)
-                .define("CMAKE_TOOLCHAIN_FILE", &toolchain_file)
+            //
+            // The consumer sets the per-API clang wrapper as its cargo linker
+            // (e.g. `aarch64-linux-android28-clang`); this arm only drives
+            // the C side. See `book/src/android.md`.
+            let ndk = android_ndk_root();
+            let api = android_api_level();
+            let toolchain_file = ndk.join("build/cmake/android.toolchain.cmake");
+            let abi = android_abi(&target);
+            // The NDK's `android_native_app_glue.c`, which raylib compiles
+            // into libraylib.a, defines `ANativeActivity_onCreate`, the
+            // symbol the framework looks up after loading the app's .so. A
+            // Rust cdylib's version script hides every symbol that comes
+            // from a static archive, and lld lets that script override
+            // `--export-dynamic-symbol`, so the glue's own definition never
+            // gets exported. Renaming it lets the consumer re-export it from
+            // a `#[no_mangle]` Rust forwarder, which the version script keeps
+            // (see `raylib_sys::android`).
+            conf.cflag(format!(
+                "-DANativeActivity_onCreate={ANATIVE_ACTIVITY_ON_CREATE_RENAMED}"
+            ))
+            .define("CMAKE_SYSTEM_NAME", "Android")
+            .define("PLATFORM", "Android")
+            .define("CMAKE_SYSTEM_VERSION", api.to_string())
+            .define("ANDROID_ABI", abi)
+            .define("CMAKE_ANDROID_ARCH_ABI", abi)
+            .define("CMAKE_ANDROID_NDK", &ndk)
+            .define("ANDROID_PLATFORM", format!("android-{api}"))
+            .define("CMAKE_TOOLCHAIN_FILE", &toolchain_file)
         }
     };
 
@@ -475,6 +479,21 @@ fn gen_bindings() {
             builder = builder
                 .clang_arg(format!("--sysroot={}", sysroot.display()))
                 .clang_arg(format!("-I{}", sysroot.join("include").display()));
+        }
+    }
+
+    // Android: libclang has to parse against the NDK's sysroot (bionic and
+    // the GLES headers rlgl includes), plus the toolchain's own builtin
+    // headers (stdarg.h and friends), which the sysroot doesn't carry.
+    if platform == Platform::Android {
+        let ndk = android_ndk_root();
+        let toolchain = android_toolchain(&ndk);
+        let sysroot = toolchain.join("sysroot");
+        builder = builder
+            .clang_arg(format!("--target={}", android_clang_target(&target)))
+            .clang_arg(format!("--sysroot={}", sysroot.display()));
+        if let Some(inc) = android_clang_builtin_include(&toolchain) {
+            builder = builder.clang_arg(format!("-isystem{}", inc.display()));
         }
     }
 
@@ -723,9 +742,16 @@ fn main() {
     if is_directory_empty(raylib_src) {
         panic!("raylib source does not exist in: `raylib-sys/raylib`. Please copy it in");
     }
+    if platform == Platform::Android {
+        configure_android_cc_env(&target);
+    }
     build_with_cmake(raylib_src);
 
     gen_bindings();
+
+    if platform == Platform::Android {
+        build_android_glue();
+    }
 
     link(platform, platform_os);
 
@@ -762,9 +788,172 @@ fn main() {
     gen_rgui();
 }
 
+/// The Android API level the C side compiles against (the app's minSdk).
+///
+/// A bare Rust triple like `aarch64-linux-android` carries no API level, so it
+/// comes from `ANDROID_API_LEVEL`, defaulting to 28. Rust's std calls bionic
+/// functions (such as `getrandom`) that only exist from API 28, and a
+/// library that imports a symbol newer than the device's API fails to load.
+/// Keep it equal to the API level of the consumer's linker.
+fn android_api_level() -> u32 {
+    match env::var("ANDROID_API_LEVEL") {
+        Ok(v) => v
+            .trim()
+            .parse()
+            .unwrap_or_else(|_| panic!("ANDROID_API_LEVEL={} is not a number", v)),
+        Err(_) => 28,
+    }
+}
+
+/// The NDK ABI name for a Rust Android target. The clang target (without
+/// the API level) is the same string as the Rust triple for both.
+fn android_abi(target: &str) -> &'static str {
+    ANDROID_TARGETS
+        .iter()
+        .find(|(triple, _)| *triple == target)
+        .map(|(_, abi)| *abi)
+        .unwrap_or_else(|| {
+            panic!(
+                "unsupported Android target {}: expected aarch64-linux-android or \
+                 x86_64-linux-android",
+                target
+            )
+        })
+}
+
+/// The NDK clang target for a Rust Android target, including the API level
+/// (e.g. `aarch64-linux-android28`).
+fn android_clang_target(target: &str) -> String {
+    format!("{}{}", target, android_api_level())
+}
+
+/// Finds the NDK: `ANDROID_NDK_HOME`, then `ANDROID_NDK_ROOT`, then the
+/// newest `ndk/<version>` under `ANDROID_HOME` or `ANDROID_SDK_ROOT`. Looked up
+/// once per build script run.
+fn android_ndk_root() -> PathBuf {
+    static NDK: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    NDK.get_or_init(find_android_ndk).clone()
+}
+
+fn find_android_ndk() -> PathBuf {
+    let is_ndk = |p: &Path| p.join("build/cmake/android.toolchain.cmake").is_file();
+    for key in ["ANDROID_NDK_HOME", "ANDROID_NDK_ROOT"] {
+        if let Ok(v) = env::var(key) {
+            let p = PathBuf::from(&v);
+            if is_ndk(&p) {
+                return p;
+            }
+            panic!(
+                "{}={} is not an Android NDK (no build/cmake/android.toolchain.cmake)",
+                key, v
+            );
+        }
+    }
+    for key in ["ANDROID_HOME", "ANDROID_SDK_ROOT"] {
+        let Ok(sdk) = env::var(key) else { continue };
+        let Ok(entries) = std::fs::read_dir(Path::new(&sdk).join("ndk")) else {
+            continue;
+        };
+        let newest = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| is_ndk(p))
+            .max_by_key(|p| ndk_revision(p));
+        if let Some(p) = newest {
+            return p;
+        }
+    }
+    panic!(
+        "could not find the Android NDK: set ANDROID_NDK_HOME, or install an NDK \
+         under $ANDROID_HOME/ndk/"
+    );
+}
+
+/// The NDK's `Pkg.Revision` from `source.properties`, as comparable numbers.
+fn ndk_revision(ndk: &Path) -> Vec<u32> {
+    std::fs::read_to_string(ndk.join("source.properties"))
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find_map(|l| l.strip_prefix("Pkg.Revision").map(str::to_owned))
+        })
+        .map(|v| {
+            v.trim_start_matches([' ', '='])
+                .split('.')
+                .filter_map(|n| n.trim().parse().ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// `<ndk>/toolchains/llvm/prebuilt/<host>`.
+fn android_toolchain(ndk: &Path) -> PathBuf {
+    let host = if cfg!(windows) {
+        "windows-x86_64"
+    } else if cfg!(target_os = "macos") {
+        "darwin-x86_64"
+    } else {
+        "linux-x86_64"
+    };
+    ndk.join("toolchains/llvm/prebuilt").join(host)
+}
+
+/// clang's builtin headers in the NDK toolchain (`lib/clang/<ver>/include`).
+fn android_clang_builtin_include(toolchain: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(toolchain.join("lib/clang"))
+        .ok()?
+        .flatten()
+        .map(|e| e.path().join("include"))
+        .filter(|p| p.is_dir())
+        .max()
+}
+
+/// Points cc-rs (used directly, and by the cmake crate) at the NDK's clang
+/// wrappers for this target and API level, unless the consumer already set
+/// `CC_<target>` / `CXX_<target>` / `AR_<target>`. cc-rs would otherwise look
+/// for an `aarch64-linux-android-clang` on PATH, which the NDK doesn't ship.
+fn configure_android_cc_env(target: &str) {
+    let bin = android_toolchain(&android_ndk_root()).join("bin");
+    let clang = android_clang_target(target);
+    // The per-API clang wrappers are shell scripts, `.cmd` files on Windows.
+    let (wrapper_ext, exe_ext) = if cfg!(windows) {
+        (".cmd", ".exe")
+    } else {
+        ("", "")
+    };
+    let env_suffix = target.replace('-', "_");
+    set_env_if_missing(
+        &format!("CC_{}", env_suffix),
+        bin.join(format!("{}-clang{}", clang, wrapper_ext)),
+    );
+    set_env_if_missing(
+        &format!("CXX_{}", env_suffix),
+        bin.join(format!("{}-clang++{}", clang, wrapper_ext)),
+    );
+    set_env_if_missing(
+        &format!("AR_{}", env_suffix),
+        bin.join(format!("llvm-ar{}", exe_ext)),
+    );
+}
+
+/// Compiles `src/android_glue.c` (the asset manager and data path
+/// accessors) into a static library that resolves `GetAndroidApp` from
+/// libraylib.a.
+fn build_android_glue() {
+    println!("cargo:rerun-if-changed=src/android_glue.c");
+    cc::Build::new()
+        .include(android_ndk_root().join("sources/android/native_app_glue"))
+        .file("src/android_glue.c")
+        .compile("sola_android_glue");
+}
+
 fn emit_env_change_triggers() {
     for name in [
+        "ANDROID_API_LEVEL",
+        "ANDROID_HOME",
         "ANDROID_NDK_HOME",
+        "ANDROID_NDK_ROOT",
+        "ANDROID_SDK_ROOT",
         "CMAKE_GENERATOR",
         "EMCC_CFLAGS",
         "EMCMAKE",

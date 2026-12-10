@@ -128,6 +128,24 @@ working. The other examples mostly load assets or parse CLI flags via
 `--preload-file` rustflags or shimming `args()`. See
 [book/src/web.md](book/src/web.md) for the consumer build story.
 
+### Checking the Android build
+
+There is no Android example: an app needs an APK, which this repo doesn't
+build. With the NDK installed (`ANDROID_NDK_HOME`, or an `ndk/<version>`
+under `ANDROID_HOME`) and the rustup targets added, check that both ABIs
+compile:
+
+```sh
+rustup target add aarch64-linux-android x86_64-linux-android
+cargo build -p sola-raylib --target aarch64-linux-android
+cargo build -p sola-raylib --target x86_64-linux-android
+```
+
+For a change to the entry points or linking, also build a throwaway
+`cdylib` like the one in [book/src/android.md](book/src/android.md) and run
+its symbol check: `main` and `ANativeActivity_onCreate` exported, every
+undefined symbol provided by the API 28 stubs, and no `glfw*` symbol.
+
 ## Bumping raylib
 
 When a new raylib release lands upstream, walk through this checklist on a fresh
