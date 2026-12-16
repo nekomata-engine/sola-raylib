@@ -45,6 +45,15 @@ noscreenshot = []
 # config.h's SUPPORT_CUSTOM_FRAME_CONTROL
 custom_frame_control = []
 
+# Open the audio device at 48 kHz instead of the hardware's native rate.
+# raylib leaves `AUDIO_DEVICE_SAMPLE_RATE` at 0 ("device default"), so the
+# mixed-processor callback runs at 44.1 kHz on one machine and 48 kHz on
+# the next. Code that renders audio in that callback with a fixed sample
+# rate needs the device pinned; miniaudio resamples to the hardware.
+# Implemented by pre-defining the macro on the C compiler line, like
+# `noscreenshot`.
+audio_48khz = []
+
 # raylib 6.0 added a CPU software renderer (rlsw). This feature forces
 # `OPENGL_VERSION=Software` so raylib compiles with the SW backend while
 # still using the normal desktop platform (you get a window, rendered on

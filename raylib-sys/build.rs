@@ -130,6 +130,15 @@ fn build_with_cmake(src_path: &str) {
     #[cfg(feature = "custom_frame_control")]
     builder.cflag("-DSUPPORT_CUSTOM_FRAME_CONTROL=1");
 
+    // Pin the audio device rate. `raudio.c` guards `AUDIO_DEVICE_SAMPLE_RATE`
+    // with `#ifndef` and defaults it to 0, which miniaudio reads as "the
+    // device's native rate" (44.1 kHz or 48 kHz depending on the hardware,
+    // the sound server or the browser). Pre-defining it here, the same way
+    // as `SUPPORT_CUSTOM_FRAME_CONTROL`, makes the callback rate fixed on
+    // every platform; miniaudio converts to the hardware rate itself.
+    #[cfg(feature = "audio_48khz")]
+    builder.cflag("-DAUDIO_DEVICE_SAMPLE_RATE=48000");
+
     // Enable wayland cmake flag if feature is specified. raylib 6.0 renamed
     // the knob from USE_WAYLAND (gone) to GLFW_BUILD_WAYLAND.
     #[cfg(feature = "wayland")]
