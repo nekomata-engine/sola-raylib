@@ -21,6 +21,10 @@ clippy:
 test:
     cargo test --workspace
 
+# Test raylib's Android gamepad slots on the host. Linux x86_64, needs the NDK.
+test-android-gamepads:
+    ./scripts/test_android_gamepads.sh
+
 # Format all code in place.
 fmt:
     cargo fmt --all
