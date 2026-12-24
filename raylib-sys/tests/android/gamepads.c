@@ -297,18 +297,41 @@ static void ADisconnectedGamepadFreesItsSlotAndLeavesNoState(void)
 
 static void AGamepadThatKeepsDroppingNeverUsesUpTheSlots(void)
 {
-    Plug(1);
-    Press(1, AKEYCODE_BUTTON_A);
-    Frame();
-
-    // Back within a frame, sooner than any periodic check
-    for (int device = 2; device <= 20; device++)
+    for (int device = 1; device <= 20; device++)
     {
-        Unplug(device - 1);
         Plug(device);
         Press(device, AKEYCODE_BUTTON_A);
         Frame();
-        CHECK(IsGamepadAvailable(0) && IsGamepadButtonDown(0, A) && !IsGamepadAvailable(1));
+        CHECK(IsGamepadButtonDown(0, A) && !IsGamepadAvailable(1));
+        Unplug(device);
+        Wait(1.0);
+    }
+}
+
+static void ASlotReadsAsFreeBeforeAnotherGamepadTakesIt(void)
+{
+    // Whoever reads the slots once per frame must see the first gamepad leave,
+    // whichever frame the second one shows up in
+    for (int delay = 0; delay < 60; delay++)
+    {
+        Setup();
+        Plug(7);
+        Press(7, AKEYCODE_BUTTON_A);
+        Frame();
+        Unplug(7);
+        for (int i = 0; i < delay; i++) Frame();
+        Plug(12);
+
+        bool seenFree = !IsGamepadAvailable(0);
+        for (int i = 0; i < 60; i++)
+        {
+            Press(12, AKEYCODE_BUTTON_B);
+            Frame();
+            if (!IsGamepadAvailable(0)) seenFree = true;
+            CHECK(seenFree || !IsGamepadButtonDown(0, B));
+        }
+        CHECK(seenFree);
+        CHECK(IsGamepadButtonDown(0, B) != IsGamepadButtonDown(1, B));
     }
 }
 
@@ -377,6 +400,7 @@ int main(int argc, char *argv[])
     RUN(AFifthGamepadIsIgnored);
     RUN(ADisconnectedGamepadFreesItsSlotAndLeavesNoState);
     RUN(AGamepadThatKeepsDroppingNeverUsesUpTheSlots);
+    RUN(ASlotReadsAsFreeBeforeAnotherGamepadTakesIt);
     RUN(AFifthGamepadGetsTheSlotThatFrees);
     RUN(AButtonReleaseTakesNoSlot);
     RUN(AJavaErrorKeepsTheGamepads);
