@@ -25,6 +25,10 @@ test:
 test-android-gamepads:
     ./scripts/test_android_gamepads.sh
 
+# Test raylib's Android start on the host. Linux x86_64, needs the NDK.
+test-android-startup:
+    ./scripts/test_android_startup.sh
+
 # Format all code in place.
 fmt:
     cargo fmt --all

@@ -375,8 +375,22 @@ impl RaylibBuilder {
     ///
     /// # Panics
     ///
-    /// Attempting to initialize Raylib more than once will result in a panic.
+    /// Attempting to initialize Raylib more than once will result in a panic,
+    /// and so will a window that can't be created.
     pub fn build(&self) -> (RaylibHandle, RaylibThread) {
+        self.try_build()
+            .expect("Attempting to create window failed!")
+    }
+
+    /// Like [`build`](Self::build), but returns `None` when the window can't
+    /// be created. On Android that happens when the system destroys the
+    /// activity while it starts: return from `main` then, and don't create
+    /// another window.
+    ///
+    /// # Panics
+    ///
+    /// Attempting to initialize Raylib more than once will result in a panic.
+    pub fn try_build(&self) -> Option<(RaylibHandle, RaylibThread)> {
         use crate::consts::ConfigFlags::*;
         let mut flags = 0u32;
         if self.fullscreen_mode {
@@ -443,7 +457,7 @@ impl RaylibBuilder {
         #[cfg(feature = "sdl")]
         let _sdl_gamepad_hint = SdlGamepadHint::set(&self.gamepad_mappings_text());
 
-        let rl = init_window(self.width, self.height, &self.title);
+        let rl = init_window(self.width, self.height, &self.title)?;
 
         // Layer gamepad mappings over raylib's built-in table: bundled db
         // first, then the dev's custom mappings so theirs win on conflicts.
@@ -456,16 +470,16 @@ impl RaylibBuilder {
             rl.set_gamepad_mappings(custom);
         }
 
-        (rl, RaylibThread(PhantomData))
+        Some((rl, RaylibThread(PhantomData)))
     }
 }
 
-/// Initializes window and OpenGL context.
+/// Initializes window and OpenGL context. `None` when raylib couldn't.
 ///
 /// # Panics
 ///
 /// Attempting to initialize Raylib more than once will result in a panic.
-fn init_window(width: i32, height: i32, title: &str) -> RaylibHandle {
+fn init_window(width: i32, height: i32, title: &str) -> Option<RaylibHandle> {
     if unsafe { ffi::IsWindowReady() } {
         panic!("Attempted to initialize raylib-rs more than once!");
     } else {
@@ -473,10 +487,6 @@ fn init_window(width: i32, height: i32, title: &str) -> RaylibHandle {
             let c_title = CString::new(title).unwrap();
             ffi::InitWindow(width, height, c_title.as_ptr());
         }
-        if !unsafe { ffi::IsWindowReady() } {
-            panic!("Attempting to create window failed!");
-        }
-
-        RaylibHandle(())
+        unsafe { ffi::IsWindowReady() }.then(|| RaylibHandle(()))
     }
 }
