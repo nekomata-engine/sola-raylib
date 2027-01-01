@@ -54,6 +54,12 @@ custom_frame_control = []
 # `noscreenshot`.
 audio_48khz = []
 
+# Load `.flac` files, as waves, sounds and music streams. raylib leaves its
+# FLAC decoder (dr_flac) out unless `SUPPORT_FILEFORMAT_FLAC` is set.
+# Implemented by pre-defining the macro on the C compiler line, like
+# `noscreenshot`.
+audio_flac = []
+
 # raylib 6.0 added a CPU software renderer (rlsw). This feature forces
 # `OPENGL_VERSION=Software` so raylib compiles with the SW backend while
 # still using the normal desktop platform (you get a window, rendered on
