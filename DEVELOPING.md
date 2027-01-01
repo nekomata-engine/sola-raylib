@@ -150,6 +150,10 @@ For a change to raylib's gamepad handling on Android, run
 `just test-android-gamepads` (Linux x86_64, NDK installed). It feeds faked
 input events to raylib and reads its gamepad functions, no device needed.
 
+For a change to how raylib starts on Android (its window, context and first
+resources), run `just test-android-startup`, with the same needs. It fakes the
+window being taken away, given back or never coming while `InitWindow` runs.
+
 ## Bumping raylib
 
 When a new raylib release lands upstream, walk through this checklist on a fresh

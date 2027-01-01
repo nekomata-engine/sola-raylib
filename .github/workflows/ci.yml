@@ -117,8 +117,8 @@ jobs:
             examples/target/wasm32-unknown-emscripten/release/hello_raylib.js
             examples/target/wasm32-unknown-emscripten/release/hello_raylib.wasm
 
-  android-gamepads:
-    name: android gamepads (host test)
+  android-host-tests:
+    name: android start and gamepads (host tests)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -129,6 +129,9 @@ jobs:
       - name: Test the Android gamepad slots
         # The runner image ships an NDK and sets ANDROID_NDK_HOME.
         run: scripts/test_android_gamepads.sh
+
+      - name: Test the Android start
+        run: scripts/test_android_startup.sh
 
   features-build:
     # Build the safe crate against a handful of Cargo feature combos to catch

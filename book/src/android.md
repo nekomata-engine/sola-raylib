@@ -54,7 +54,10 @@ use std::ffi::{c_char, c_void};
 
 #[no_mangle]
 pub extern "C" fn main(_argc: i32, _argv: *mut *mut c_char) -> i32 {
-    let (mut rl, thread) = raylib::init().build();
+    // `None` when Android closes the app before it has a window.
+    let Some((mut rl, thread)) = raylib::init().try_build() else {
+        return 0;
+    };
     while !rl.window_should_close() {
         // ...
     }
