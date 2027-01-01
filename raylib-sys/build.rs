@@ -139,6 +139,10 @@ fn build_with_cmake(src_path: &str) {
     #[cfg(feature = "audio_48khz")]
     builder.cflag("-DAUDIO_DEVICE_SAMPLE_RATE=48000");
 
+    // Build raylib's FLAC decoder, which `config.h` turns off by default.
+    #[cfg(feature = "audio_flac")]
+    builder.cflag("-DSUPPORT_FILEFORMAT_FLAC=1");
+
     // Enable wayland cmake flag if feature is specified. raylib 6.0 renamed
     // the knob from USE_WAYLAND (gone) to GLFW_BUILD_WAYLAND.
     #[cfg(feature = "wayland")]
