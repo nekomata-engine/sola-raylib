@@ -25,6 +25,8 @@ static int surfaceCount = 0;            // Surfaces alive
 static bool contextCurrent = false;
 static int attachFailures = 0;          // How many of the next eglMakeCurrent() fail
 static int surfaceFailures = 0;         // How many of the next eglCreateWindowSurface() fail
+static int contextVersion = 0;          // OpenGL ES version asked for by the newest context
+static int configTypes = 0;             // OpenGL ES versions the configuration has to support
 static int lastObject = 0;              // Last GL object of the newest context
 
 EGLDisplay eglGetDisplay(EGLNativeDisplayType id) { (void)id; return (EGLDisplay)&fakeDisplay; }
@@ -34,9 +36,15 @@ EGLBoolean eglBindAPI(EGLenum api) { (void)api; return EGL_TRUE; }
 __eglMustCastToProperFunctionPointerType eglGetProcAddress(const char *name) { (void)name; return NULL; }
 EGLint eglGetError(void) { return EGL_SUCCESS; }
 EGLBoolean eglSwapBuffers(EGLDisplay d, EGLSurface s) { (void)d; (void)s; return EGL_TRUE; }
+static EGLint Attribute(const EGLint *attribs, EGLint name)
+{
+    for (; *attribs != EGL_NONE; attribs += 2) if (*attribs == name) return attribs[1];
+    return 0;
+}
 EGLBoolean eglChooseConfig(EGLDisplay d, const EGLint *attribs, EGLConfig *configs, EGLint size, EGLint *count)
 {
-    (void)d; (void)attribs; (void)size;
+    (void)d; (void)size;
+    configTypes = Attribute(attribs, EGL_RENDERABLE_TYPE);
     configs[0] = (EGLConfig)&fakeConfig;
     *count = 1;
     return EGL_TRUE;
@@ -44,7 +52,8 @@ EGLBoolean eglChooseConfig(EGLDisplay d, const EGLint *attribs, EGLConfig *confi
 EGLBoolean eglGetConfigAttrib(EGLDisplay d, EGLConfig c, EGLint name, EGLint *value) { (void)d; (void)c; (void)name; *value = 1; return EGL_TRUE; }
 EGLContext eglCreateContext(EGLDisplay d, EGLConfig c, EGLContext share, const EGLint *attribs)
 {
-    (void)d; (void)c; (void)share; (void)attribs;
+    (void)d; (void)c; (void)share;
+    contextVersion = Attribute(attribs, EGL_CONTEXT_CLIENT_VERSION);
     contextCount++;
     contextsCreated++;
     lastObject = 0;
@@ -110,6 +119,11 @@ IGNORED(glGetUniformLocation) IGNORED(glLinkProgram) IGNORED(glPixelStorei) IGNO
 IGNORED(glShaderSource) IGNORED(glTexImage2D) IGNORED(glTexParameterf) IGNORED(glTexParameteri)
 IGNORED(glUniform1i) IGNORED(glUniform4f) IGNORED(glUniformMatrix4fv) IGNORED(glUseProgram)
 IGNORED(glVertexAttribPointer) IGNORED(glViewport)
+#if defined(GRAPHICS_API_OPENGL_ES3)
+// An extension on OpenGL ES 2.0, which the fake doesn't have
+void glGenVertexArrays(GLsizei n, GLuint *ids) { NewIds(n, ids); }
+IGNORED(glBindVertexArray) IGNORED(glDeleteVertexArrays)
+#endif
 
 //----------------------------------------------------------------------------------
 // Fake Android: the window, and the commands the UI thread sends
@@ -227,6 +241,19 @@ static void AnUndisturbedStartIsReadyToDraw(void)
     CHECK(contextsCreated == 1);
 }
 
+static void TheContextIsOfTheVersionRaylibIsBuiltFor(void)
+{
+    Send(APP_CMD_INIT_WINDOW);
+    Start();
+#if defined(GRAPHICS_API_OPENGL_ES3)
+    CHECK(configTypes == EGL_OPENGL_ES3_BIT);
+    CHECK(contextVersion == 3);
+#else
+    CHECK(configTypes == EGL_OPENGL_ES2_BIT);
+    CHECK(contextVersion == 2);
+#endif
+}
+
 static void AWindowTakenAwayDuringTheStartIsWaitedFor(void)
 {
     Send(APP_CMD_INIT_WINDOW);
@@ -253,6 +280,28 @@ static void AWindowThatComesBackTurnedGivesItsOwnSize(void)
     CheckReadyToDraw();
     CHECK(GetScreenWidth() == 1280 && GetScreenHeight() == 720);
     CHECK(GetRenderWidth() == 1280 && GetRenderHeight() == 720);
+}
+
+// A large game on a phone with few pixels: what the game draws and where a finger is both follow the screen size
+static void AScreenLargerThanTheWindowShrinksToFitIt(void)
+{
+    windowWidth = 1600;
+    windowHeight = 720;
+    Send(APP_CMD_INIT_WINDOW);
+    InitWindow(1920, 1080, "test");
+    CheckReadyToDraw();
+    CHECK(GetScreenWidth() == 1280 && GetScreenHeight() == 720);
+    CHECK(GetRenderWidth() == 1280 && GetRenderHeight() == 720);
+    CHECK(CORE.Window.screenScale.m0 == 1.0f && CORE.Window.screenScale.m5 == 1.0f);
+
+    // Held upright, and too large on both sides
+    Setup();
+    windowWidth = 720;
+    windowHeight = 1600;
+    Send(APP_CMD_INIT_WINDOW);
+    InitWindow(2160, 3840, "test");
+    CheckReadyToDraw();
+    CHECK(GetScreenWidth() == 720 && GetScreenHeight() == 1280);
 }
 
 static void StartWithAWindowThatCannotBeDrawnOn(void)
@@ -333,8 +382,10 @@ int main(int argc, char *argv[])
     (void)argc; (void)argv;
     setbuf(stdout, NULL);
     RUN(AnUndisturbedStartIsReadyToDraw);
+    RUN(TheContextIsOfTheVersionRaylibIsBuiltFor);
     RUN(AWindowTakenAwayDuringTheStartIsWaitedFor);
     RUN(AWindowThatComesBackTurnedGivesItsOwnSize);
+    RUN(AScreenLargerThanTheWindowShrinksToFitIt);
     RUN(AWindowThatCannotBeAttachedIsReplacedByTheNext);
     RUN(AWindowWithoutASurfaceIsReplacedByTheNext);
     RUN(AnActivityDestroyedDuringTheStartLeavesNothingBehind);

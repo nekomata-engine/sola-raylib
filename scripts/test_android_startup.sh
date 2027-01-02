@@ -15,11 +15,15 @@ trap 'rm -rf "$out"' EXIT
 
 # The test stands in for the Android libraries and the GL calls of the start.
 # What never runs (assets, Java, the rest of GL) may stay unresolved.
-"$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android28-clang" \
-    -static -g -Wall -Wno-unused-function -Wno-unused-variable \
-    -DPLATFORM_ANDROID -DGRAPHICS_API_OPENGL_ES2 \
-    -I"$raylib" -I"$ndk/sources/android/native_app_glue" \
-    -Wl,--unresolved-symbols=ignore-all \
-    "$root/raylib-sys/tests/android/startup.c" \
-    "$raylib/rtext.c" "$raylib/rtextures.c" "$raylib/rshapes.c" -lm -o "$out/startup"
-"$out/startup"
+# Runs once for each OpenGL ES version raylib can be built for.
+for version in ES2 ES3; do
+    echo "== OpenGL $version"
+    "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android28-clang" \
+        -static -g -Wall -Wno-unused-function -Wno-unused-variable \
+        -DPLATFORM_ANDROID "-DGRAPHICS_API_OPENGL_$version" \
+        -I"$raylib" -I"$ndk/sources/android/native_app_glue" \
+        -Wl,--unresolved-symbols=ignore-all \
+        "$root/raylib-sys/tests/android/startup.c" \
+        "$raylib/rtext.c" "$raylib/rtextures.c" "$raylib/rshapes.c" -lm -o "$out/startup"
+    "$out/startup"
+done
