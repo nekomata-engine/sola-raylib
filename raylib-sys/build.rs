@@ -166,15 +166,13 @@ fn build_with_cmake(src_path: &str) {
         #[cfg(feature = "opengl_es_20")]
         {
             builder.define("OPENGL_VERSION", "ES 2.0");
-            println!("cargo:rustc-link-lib=GLESv2");
-            println!("cargo:rustc-link-lib=GLdispatch");
+            link_desktop_gles(&platform);
         }
 
         #[cfg(feature = "opengl_es_30")]
         {
             builder.define("OPENGL_VERSION", "ES 3.0");
-            println!("cargo:rustc-link-lib=GLESv2");
-            println!("cargo:rustc-link-lib=GLdispatch");
+            link_desktop_gles(&platform);
         }
 
         // raylib 6.0 CPU rasterizer (rlsw). Also implicitly enabled by
@@ -315,10 +313,24 @@ fn build_with_cmake(src_path: &str) {
         println!("cargo:rustc-link-lib=log");
         println!("cargo:rustc-link-lib=android");
         println!("cargo:rustc-link-lib=EGL");
+        // libGLESv3 has the ES 2 functions too, libGLESv2 lacks the ES 3 ones.
+        #[cfg(feature = "opengl_es_30")]
+        println!("cargo:rustc-link-lib=GLESv3");
+        #[cfg(not(feature = "opengl_es_30"))]
         println!("cargo:rustc-link-lib=GLESv2");
         println!("cargo:rustc-link-lib=OpenSLES");
         println!("cargo:rustc-link-lib=c");
         println!("cargo:rustc-link-lib=m");
+    }
+}
+
+/// Link the OpenGL ES library of a desktop. Android's is linked with the rest
+/// of its system libraries, and on the web emscripten brings its own.
+#[cfg(any(feature = "opengl_es_20", feature = "opengl_es_30"))]
+fn link_desktop_gles(platform: &Platform) {
+    if !matches!(platform, Platform::Web | Platform::Android) {
+        println!("cargo:rustc-link-lib=GLESv2");
+        println!("cargo:rustc-link-lib=GLdispatch");
     }
 }
 
