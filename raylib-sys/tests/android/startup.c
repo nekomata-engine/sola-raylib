@@ -282,6 +282,28 @@ static void AWindowThatComesBackTurnedGivesItsOwnSize(void)
     CHECK(GetRenderWidth() == 1280 && GetRenderHeight() == 720);
 }
 
+// A large game on a phone with few pixels: what the game draws and where a finger is both follow the screen size
+static void AScreenLargerThanTheWindowShrinksToFitIt(void)
+{
+    windowWidth = 1600;
+    windowHeight = 720;
+    Send(APP_CMD_INIT_WINDOW);
+    InitWindow(1920, 1080, "test");
+    CheckReadyToDraw();
+    CHECK(GetScreenWidth() == 1280 && GetScreenHeight() == 720);
+    CHECK(GetRenderWidth() == 1280 && GetRenderHeight() == 720);
+    CHECK(CORE.Window.screenScale.m0 == 1.0f && CORE.Window.screenScale.m5 == 1.0f);
+
+    // Held upright, and too large on both sides
+    Setup();
+    windowWidth = 720;
+    windowHeight = 1600;
+    Send(APP_CMD_INIT_WINDOW);
+    InitWindow(2160, 3840, "test");
+    CheckReadyToDraw();
+    CHECK(GetScreenWidth() == 720 && GetScreenHeight() == 1280);
+}
+
 static void StartWithAWindowThatCannotBeDrawnOn(void)
 {
     Send(APP_CMD_INIT_WINDOW);
@@ -363,6 +385,7 @@ int main(int argc, char *argv[])
     RUN(TheContextIsOfTheVersionRaylibIsBuiltFor);
     RUN(AWindowTakenAwayDuringTheStartIsWaitedFor);
     RUN(AWindowThatComesBackTurnedGivesItsOwnSize);
+    RUN(AScreenLargerThanTheWindowShrinksToFitIt);
     RUN(AWindowThatCannotBeAttachedIsReplacedByTheNext);
     RUN(AWindowWithoutASurfaceIsReplacedByTheNext);
     RUN(AnActivityDestroyedDuringTheStartLeavesNothingBehind);
